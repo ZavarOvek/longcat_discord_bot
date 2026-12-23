@@ -17,6 +17,7 @@ from llm.tools import AgentResult, execute_tool, run_agent
 # run_agent вимагає текст ретраю санітайзера явно (у проді він приходить із
 # персони) — тут достатньо впізнаваного маркера.
 RETRY_NOTE = "(тест: сформулюй відповідь звичайним текстом)"
+SCHEMAS = tools_mod.BASE_TOOL_SCHEMAS
 
 # ---------------- фейковий LLM і виклики тулів ----------------
 
@@ -96,7 +97,7 @@ async def test_run_agent_tool_then_text(tctx, monkeypatch):
     )
     messages = []
     result = await run_agent(
-        llm, messages, tctx, max_iterations=6, schemas=[{"x": 1}], markup_retry_note=RETRY_NOTE
+        llm, messages, tctx, max_iterations=6, schemas=SCHEMAS, markup_retry_note=RETRY_NOTE
     )
 
     assert result.text == "фінальна відповідь"
@@ -122,7 +123,7 @@ async def test_run_agent_last_iteration_no_tools(tctx, monkeypatch):
     ]
     llm = FakeLLM(scripted)
     result = await run_agent(
-        llm, [], tctx, max_iterations=3, schemas=[{"x": 1}], markup_retry_note=RETRY_NOTE
+        llm, [], tctx, max_iterations=3, schemas=SCHEMAS, markup_retry_note=RETRY_NOTE
     )
 
     # рівно max_iterations викликів
@@ -154,9 +155,34 @@ async def test_run_agent_accumulates_multiple_tool_calls(tctx, monkeypatch):
         ]
     )
     result = await run_agent(
-        llm, [], tctx, max_iterations=6, schemas=[{"x": 1}], markup_retry_note=RETRY_NOTE
+        llm, [], tctx, max_iterations=6, schemas=SCHEMAS, markup_retry_note=RETRY_NOTE
     )
     assert len(result.tool_calls) == 2
+
+
+async def test_run_agent_refuses_a_tool_that_was_not_offered(tctx, monkeypatch):
+    """WEB_TOOLS_ENABLED=false: модель кличе web_search, якого в схемах немає."""
+    searched = []
+
+    async def web_search(tctx, **kwargs):
+        searched.append(kwargs)
+        return "результат"
+
+    monkeypatch.setitem(tools_mod.TOOLS, "web_search", web_search)
+    call = _tool_call("c1", "web_search", '{"query": "x"}')
+    messages = []
+    result = await run_agent(
+        FakeLLM([(_msg(tool_calls=[call]), 1, 1), (_msg(content="готово"), 1, 1)]),
+        messages,
+        tctx,
+        max_iterations=6,
+        schemas=SCHEMAS,
+        markup_retry_note=RETRY_NOTE,
+    )
+
+    assert searched == []
+    assert "вимкнено" in messages[-1]["content"]
+    assert result.text == "готово"
 
 
 # ---------------- execute_tool: помилки ----------------
@@ -304,7 +330,7 @@ async def test_run_agent_thinking_same_on_every_iteration(tctx, monkeypatch):
         [],
         tctx,
         max_iterations=6,
-        schemas=[{"x": 1}],
+        schemas=SCHEMAS,
         thinking=False,
         markup_retry_note=RETRY_NOTE,
     )
@@ -399,7 +425,7 @@ async def test_sanitizer_markup_not_in_final_ignored(tctx, monkeypatch):
         ]
     )
     result = await run_agent(
-        llm, [], tctx, max_iterations=6, schemas=[{"x": 1}], markup_retry_note=RETRY_NOTE
+        llm, [], tctx, max_iterations=6, schemas=SCHEMAS, markup_retry_note=RETRY_NOTE
     )
     assert result.text == "Чистий фінал."
     assert "🧯 маркап-ретрай" not in result.tool_calls

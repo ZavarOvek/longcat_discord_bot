@@ -546,6 +546,7 @@ async def run_agent(
     того, що власник задав у файлі персони.
     Повертає AgentResult з текстом і статистикою (тули, токени, виклики)."""
     schemas = schemas or TOOL_SCHEMAS
+    offered = {schema["function"]["name"] for schema in schemas}
     stats = AgentResult()
     for iteration in range(max_iterations):
         is_last = iteration == max_iterations - 1
@@ -588,7 +589,13 @@ async def run_agent(
 
         for call in tool_calls:
             stats.tool_calls.append(_call_label(call))
-            result = await execute_tool(call.function.name, call.function.arguments, tctx)
+            name = call.function.name
+            if name in TOOLS and name not in offered:
+                # Промпт згадує wiki/web_search завжди, тож модель може викликати й те,
+                # чого їй не пропонували: схеми самі по собі вимкнений тул не зупиняють.
+                result = f"Помилка: інструмент «{name}» зараз вимкнено."
+            else:
+                result = await execute_tool(name, call.function.arguments, tctx)
             messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
 
     stats.text = "⚠️ Досягнуто ліміт кроків інструментів — спробуй переформулювати запит."
