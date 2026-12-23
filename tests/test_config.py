@@ -4,8 +4,9 @@
 мовчки: тихий фолбек тут означає тижні відповідей не тією мовою без жодного
 сліду в логах.
 
-load_config читає .env, тож обов'язкові ключі й PERSONA_FILE фікстура
-підміняє через monkeypatch, а робочою текою робить порожню — інакше результат залежав би від машини.
+load_config читає .env із теки бота, тож фікстура це читання вимикає. Ключі й
+PERSONA_FILE вона підміняє через monkeypatch, а робочою текою робить порожню:
+інакше результат залежав би від машини.
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ from persona import DEFAULT_PERSONA
 @pytest.fixture
 def env(monkeypatch, tmp_path):
     """Детермінований мінімум оточення; повертає сетер решти змінних."""
+    monkeypatch.setattr("config.load_dotenv", lambda: None)
+    monkeypatch.delenv("LANG_GUARD", raising=False)
     monkeypatch.setenv("DISCORD_TOKEN", "test-token")
     monkeypatch.setenv("LONGCAT_API_KEY", "test-key")
     # типового persona.toml тут немає -> вбудовані тексти, незалежно від машини
