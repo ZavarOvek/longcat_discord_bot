@@ -183,6 +183,30 @@ async def test_run_agent_refuses_a_tool_that_was_not_offered(tctx, monkeypatch):
     assert searched == []
     assert "вимкнено" in messages[-1]["content"]
     assert result.text == "готово"
+    assert result.tool_calls == []
+
+
+async def test_run_agent_runs_no_tool_on_the_last_iteration(tctx, monkeypatch):
+    """На останньому кроці інструментів не пропонують, тож і виклик не виконується."""
+    created = []
+
+    async def create_reminder(tctx, **kwargs):
+        created.append(kwargs)
+        return "створено"
+
+    monkeypatch.setitem(tools_mod.TOOLS, "create_reminder", create_reminder)
+    call = _tool_call("c1", "create_reminder", '{"text": "x"}')
+    result = await run_agent(
+        FakeLLM([(_msg(tool_calls=[call]), 1, 1)]),
+        [],
+        tctx,
+        max_iterations=1,
+        markup_retry_note=RETRY_NOTE,
+    )
+
+    assert created == []
+    assert result.tool_calls == []
+    assert "ліміт" in result.text
 
 
 # ---------------- execute_tool: помилки ----------------
