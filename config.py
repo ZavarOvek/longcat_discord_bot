@@ -104,6 +104,15 @@ class Config:
     log_file: str
 
 
+DEFAULT_PERSONA_FILE = "persona.toml"
+
+
+def _persona() -> Persona:
+    path = os.getenv("PERSONA_FILE", "").strip() or DEFAULT_PERSONA_FILE
+    # Типового файлу може не бути, а от шлях, який власник задав сам, має існувати.
+    return load_persona(path, required=path != DEFAULT_PERSONA_FILE)
+
+
 def load_config() -> Config:
     load_dotenv()
 
@@ -123,7 +132,7 @@ def load_config() -> Config:
         max_tool_iterations=max(1, _int(os.getenv("CHAT_MAX_TOOL_ITERATIONS"), 6)),
         llm_concurrency=max(1, _int(os.getenv("LLM_MAX_CONCURRENCY"), 2)),
         system_prompt=os.getenv("CHAT_SYSTEM_PROMPT", ""),
-        persona=load_persona(os.getenv("PERSONA_FILE", "persona.toml").strip() or "persona.toml"),
+        persona=_persona(),
         guild_ids=_ids(os.getenv("GUILD_IDS")),
         welcome_channel_id=int(welcome_raw) if welcome_raw.isdigit() else None,
         levels_enabled=_bool(os.getenv("LEVELS_ENABLED"), True),

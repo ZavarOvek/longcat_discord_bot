@@ -146,18 +146,23 @@ def _die(message: str) -> NoReturn:
     raise SystemExit(1)
 
 
-def load_persona(path: str) -> Persona:
+def load_persona(path: str, *, required: bool = False) -> Persona:
     """Персона з TOML-файлу; немає файлу — вбудовані дефолти.
+
+    required — шлях задано явно: тоді відсутній файл — це описка, і старт падає.
 
     Кожен ключ необов'язковий і перекриває лише своє поле. Невідомий ключ,
     нерядкове значення або чужий плейсхолдер у zzz_mode_prompt — зрозуміле
     падіння на старті, а не тиха підстановка дефолту."""
     file = Path(path)
     if not file.is_file():
+        if required:
+            _die(f"файл персони {path} не знайдено, перевір PERSONA_FILE")
         return DEFAULT_PERSONA
 
+    # utf-8-sig: Блокнот дописує на початок BOM, а tomllib на ньому падає.
     try:
-        raw = tomllib.loads(file.read_text(encoding="utf-8"))
+        raw = tomllib.loads(file.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         _die(f"не можу прочитати файл персони {path}: {exc}")
 

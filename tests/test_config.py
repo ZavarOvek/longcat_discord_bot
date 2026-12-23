@@ -5,7 +5,7 @@
 сліду в логах.
 
 load_config читає .env, тож обов'язкові ключі й PERSONA_FILE фікстура
-підміняє через monkeypatch — інакше результат залежав би від машини.
+підміняє через monkeypatch, а робочою текою робить порожню — інакше результат залежав би від машини.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from __future__ import annotations
 import pytest
 
 from config import load_config
+from persona import DEFAULT_PERSONA
 
 
 @pytest.fixture
@@ -20,8 +21,9 @@ def env(monkeypatch, tmp_path):
     """Детермінований мінімум оточення; повертає сетер решти змінних."""
     monkeypatch.setenv("DISCORD_TOKEN", "test-token")
     monkeypatch.setenv("LONGCAT_API_KEY", "test-key")
-    # файлу персони немає -> вбудовані тексти, незалежно від машини
-    monkeypatch.setenv("PERSONA_FILE", str(tmp_path / "немає.toml"))
+    # типового persona.toml тут немає -> вбудовані тексти, незалежно від машини
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PERSONA_FILE", "persona.toml")
     return monkeypatch.setenv
 
 
@@ -48,3 +50,14 @@ def test_lang_guard_legacy_ru_exits(env, capsys):
     err = capsys.readouterr().err
     assert "LANG_GUARD" in err
     assert "«ru»" in err
+
+
+def test_missing_default_persona_file_gives_builtin_texts(env):
+    assert load_config().persona == DEFAULT_PERSONA
+
+
+def test_mistyped_persona_file_exits(env, capsys):
+    env("PERSONA_FILE", "persna.toml")
+    with pytest.raises(SystemExit):
+        load_config()
+    assert "persna.toml" in capsys.readouterr().err

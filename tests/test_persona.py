@@ -30,6 +30,19 @@ def test_missing_file_gives_defaults(tmp_path):
     assert load_persona(str(tmp_path / "немає.toml")) == DEFAULT_PERSONA
 
 
+def test_missing_required_file_exits_and_names_it(tmp_path, capsys):
+    with pytest.raises(SystemExit) as exc:
+        load_persona(str(tmp_path / "описка.toml"), required=True)
+    assert exc.value.code == 1
+    assert "описка.toml" in capsys.readouterr().err
+
+
+def test_file_saved_with_bom_is_read(tmp_path):
+    file = tmp_path / "persona.toml"
+    file.write_text('reset_marker = "своя позначка"\n', encoding="utf-8-sig")
+    assert load_persona(str(file)).reset_marker == "своя позначка"
+
+
 def test_single_key_overrides_only_itself(tmp_path):
     file = tmp_path / "persona.toml"
     file.write_text('reset_marker = "своя позначка"\n', encoding="utf-8")
