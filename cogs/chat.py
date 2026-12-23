@@ -43,6 +43,7 @@ USER_COOLDOWN_SWEEP_EVERY = 500
 ZZZ_THINKING_OVERRIDE = False
 
 
+REROLL_TOO_LATE = "⛔ Після цієї відповіді розмова вже пішла далі, переролити її не можна."
 MEMORY_ADMIN_ONLY = "⛔ Очистити пам'ять каналу на сервері може лише адміністратор."
 
 
@@ -112,10 +113,11 @@ def build_embeds(chunks: list[str], *, zzz: bool, footer: str | None) -> list[di
 class ReplyView(discord.ui.View):
     """Кнопки під останнім повідомленням відповіді."""
 
-    def __init__(self, cog: ChatCog, user_message: discord.Message):
+    def __init__(self, cog: ChatCog, user_message: discord.Message, history_id: int | None = None):
         super().__init__(timeout=VIEW_TIMEOUT)
         self.cog = cog
         self.user_message = user_message
+        self.history_id = history_id
         self.message: discord.Message | None = None  # виставляється після відправки
 
     async def on_timeout(self) -> None:
@@ -134,7 +136,8 @@ class ReplyView(discord.ui.View):
         self.stop()
         with contextlib.suppress(discord.HTTPException):
             await interaction.message.edit(view=None)
-        await self.cog.reroll(self.user_message)
+        if not await self.cog.reroll(self.user_message, self.history_id):
+            await interaction.followup.send(REROLL_TOO_LATE, ephemeral=True)
 
     @discord.ui.button(emoji="🧹", label="Забути розмову", style=discord.ButtonStyle.secondary)
     async def forget_button(self, interaction: discord.Interaction, _button: discord.ui.Button):
@@ -307,7 +310,9 @@ class ChatCog(commands.Cog, name="Чат"):
             result.tool_calls[:0] = [f"📦 {label}" for label in auto_labels]
 
         guild_id = message.guild.id if message.guild else None
-        await db.add_chat_message(message.channel.id, guild_id, "assistant", result.text)
+        result.history_id = await db.add_chat_message(
+            message.channel.id, guild_id, "assistant", result.text
+        )
 
         # Облік витрат: один запис на відповідь (сума токенів усіх LLM-викликів,
         # включно з ретраєм вартового). Збій обліку не має валити відповідь.
@@ -383,11 +388,16 @@ class ChatCog(commands.Cog, name="Чат"):
             result.text = candidate
             result.tool_calls.append("🌐 мовний ретрай")
 
-    async def reroll(self, user_message: discord.Message) -> None:
-        """🔁: прибрати останню відповідь з пам'яті і згенерувати заново."""
-        await self.bot.db.delete_last_assistant(user_message.channel.id)
+    async def reroll(self, user_message: discord.Message, history_id: int | None) -> bool:
+        """🔁: прибрати цю відповідь з пам'яті і згенерувати заново.
+
+        False — після неї в каналі вже є новіші репліки: перерол стер би чужу
+        відповідь і відповідав би на чуже питання. Перевірка під локом, бо нова
+        репліка могла дописуватися саме зараз."""
         lock = self._locks[user_message.channel.id]
         async with lock:
+            if not await self.bot.db.delete_if_last(user_message.channel.id, history_id):
+                return False
             try:
                 async with user_message.channel.typing():
                     result, zzz_mode = await self._run(user_message)
@@ -397,8 +407,9 @@ class ChatCog(commands.Cog, name="Чат"):
                     await user_message.channel.send(
                         f"⚠️ Переролити не вдалося: {type(exc).__name__}. Деталі — у лог-файлі."
                     )
-                return
+                return True
         await self._send_reply(user_message, result, zzz_mode)
+        return True
 
     # ---------------- відправка ----------------
 
@@ -407,7 +418,7 @@ class ChatCog(commands.Cog, name="Чат"):
     ) -> None:
         cfg = self.bot.config
         footer = build_footer(result) if cfg.footer_stats else None
-        view = ReplyView(self, message) if cfg.reply_buttons else None
+        view = ReplyView(self, message, result.history_id) if cfg.reply_buttons else None
 
         payloads = self._build_payloads(result.text, zzz_mode, footer, embed=cfg.embed_replies)
         last_sent: discord.Message | None = None

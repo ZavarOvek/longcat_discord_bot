@@ -487,6 +487,7 @@ class AgentResult:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     llm_calls: int = 0
+    history_id: int | None = None  # id відповіді в chat_history, щоб 🔁 прибрав саме її
 
 
 # Санітайзер розмітки tool-викликів (страховка, НЕ виконавець).

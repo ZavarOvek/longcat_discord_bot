@@ -1,4 +1,4 @@
-"""Тести Database (aiosqlite): усі таблиці + delete_last_assistant + channel_modes.
+"""Тести Database (aiosqlite): усі таблиці + delete_if_last + channel_modes.
 
 Кожен тест бере власну БД у пам'яті/тимчасовому файлі, тож ізольований.
 """
@@ -55,28 +55,28 @@ async def test_clear_chat_history(db):
     assert await db.get_chat_history(1) == []
 
 
-async def test_delete_last_assistant(db):
+async def test_delete_if_last_removes_the_last_message(db):
     await db.add_chat_message(1, None, "user", "u1")
-    await db.add_chat_message(1, None, "assistant", "a1")
+    answer = await db.add_chat_message(1, None, "assistant", "a1")
+    assert await db.delete_if_last(1, answer) is True
+    assert [r["content"] for r in await db.get_chat_history(1)] == ["u1"]
+
+
+async def test_delete_if_last_keeps_everything_when_newer_messages_exist(db):
+    await db.add_chat_message(1, None, "user", "u1")
+    answer = await db.add_chat_message(1, None, "assistant", "a1")
     await db.add_chat_message(1, None, "user", "u2")
-    await db.add_chat_message(1, None, "assistant", "a2")
-    ok = await db.delete_last_assistant(1)
-    assert ok is True
-    rows = await db.get_chat_history(1)
-    assert [r["content"] for r in rows] == ["u1", "a1", "u2"]
+    assert await db.delete_if_last(1, answer) is False
+    assert await db.delete_if_last(1, None) is False
+    assert [r["content"] for r in await db.get_chat_history(1)] == ["u1", "a1", "u2"]
 
 
-async def test_delete_last_assistant_none_present(db):
-    await db.add_chat_message(1, None, "user", "u1")
-    assert await db.delete_last_assistant(1) is False
-
-
-async def test_delete_last_assistant_scoped_to_channel(db):
-    await db.add_chat_message(1, None, "assistant", "keep")
-    await db.add_chat_message(2, None, "assistant", "drop")
-    await db.delete_last_assistant(2)
-    assert [r["content"] for r in await db.get_chat_history(1)] == ["keep"]
-    assert await db.get_chat_history(2) == []
+async def test_delete_if_last_ignores_other_channels(db):
+    answer = await db.add_chat_message(1, None, "assistant", "a1")
+    await db.add_chat_message(2, None, "user", "newer, but elsewhere")
+    assert await db.delete_if_last(2, answer) is False
+    assert await db.delete_if_last(1, answer) is True
+    assert [r["content"] for r in await db.get_chat_history(2)] == ["newer, but elsewhere"]
 
 
 # ---------------- reminders ----------------

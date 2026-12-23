@@ -117,7 +117,8 @@ comma-separated.
   self-correct. Wiki and web search are toggled by `WEB_TOOLS_ENABLED`.
 - **Presentation:** `EMBED_REPLIES` — replies as embeds (color set by
   channel mode), `FOOTER_STATS` — a footer with tools called and tokens
-  spent, `REPLY_BUTTONS` — 🔁 (reroll, author-only) and 🧹 (forget
+  spent, `REPLY_BUTTONS` — 🔁 (reroll, author-only, until
+  someone writes to the bot again) and 🧹 (forget
   conversation) buttons.
 - **Language guard:** `LANG_GUARD=true` — if a reply comes back in
   Ukrainian although the persona speaks another language, the bot does one

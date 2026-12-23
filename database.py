@@ -92,12 +92,14 @@ class Database:
 
     async def add_chat_message(
         self, channel_id: int, guild_id: int | None, role: str, content: str
-    ) -> None:
-        await self._db.execute(
+    ) -> int:
+        """Додає репліку і повертає її id."""
+        cursor = await self._db.execute(
             "INSERT INTO chat_history(channel_id, guild_id, role, content, created_at) VALUES(?,?,?,?,?)",
             (channel_id, guild_id, role, content, int(time.time())),
         )
         await self._db.commit()
+        return cursor.lastrowid
 
     async def get_chat_history(self, channel_id: int, limit: int = 300) -> list[aiosqlite.Row]:
         """Останні `limit` повідомлень каналу в хронологічному порядку."""
@@ -280,13 +282,14 @@ class Database:
             "top_mode": mode_row["mode"] if mode_row else None,
         }
 
-    async def delete_last_assistant(self, channel_id: int) -> bool:
-        """Видаляє останню відповідь бота в каналі (для 🔁 переролу)."""
+    async def delete_if_last(self, channel_id: int, message_id: int | None) -> bool:
+        """Видаляє репліку, лише якщо вона остання в каналі (для 🔁 переролу).
+
+        False — після неї в каналі вже є новіші репліки або її стерли."""
         cursor = await self._db.execute(
-            "DELETE FROM chat_history WHERE id = ("
-            "SELECT id FROM chat_history WHERE channel_id=? AND role='assistant' "
-            "ORDER BY id DESC LIMIT 1)",
-            (channel_id,),
+            "DELETE FROM chat_history WHERE id=? "
+            "AND id=(SELECT MAX(id) FROM chat_history WHERE channel_id=?)",
+            (message_id, channel_id),
         )
         await self._db.commit()
         return cursor.rowcount > 0
